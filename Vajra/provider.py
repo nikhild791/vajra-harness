@@ -1,9 +1,8 @@
 import json, os, time, urllib.error, urllib.request
 from typing import Any, Dict, List, Optional
+from dotenv import load_dotenv
 
-
-
-
+load_dotenv()
 
 def api_key() -> str:
     """Read API key from environment or .env, raising RuntimeError if unset."""
@@ -74,14 +73,14 @@ def complete(
     tools: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Execute one model turn and parse text, tool calls, and token usage."""
-    active_model = model or os.environ.get("Vajra_MODEL", "DEFAULT_MODEL")
+    active_model = model or os.environ.get("Vajra_MODEL")
     wire_msgs = ([{"role": "system", "content": system}] if system else []) + _to_wire(messages)
     body: Dict[str, Any] = {"model": active_model, "messages": wire_msgs, "temperature": 0.4, "max_tokens": 65536}
     if tools:
         body["tools"] = [{"type": "function", "function": t.get("schema", t)} for t in tools]
 
     try:
-        data = _post(os.getenv("API_ROOT"), body)
+        data = _post(os.environ["API_ROOT"], body)
     except RuntimeError as exc:
         if "429" in str(exc) and active_model == os.getenv("DEFAULT_MODEL"):
             body["model"] = os.getenv("FALLBACK_MODEL")
