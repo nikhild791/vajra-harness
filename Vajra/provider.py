@@ -4,7 +4,27 @@ from typing import Any, Dict, List, Optional
 from dotenv import load_dotenv
 from openai import APIStatusError, OpenAI, RateLimitError
 
-load_dotenv()
+
+def find_env_file() -> Optional[str]:
+    """Find .env file in CWD, package root, or user home directory ~/.vajra/.env."""
+    candidates = [
+        os.path.join(os.getcwd(), ".env"),
+        os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env"),
+        os.path.join(os.path.expanduser("~"), ".vajra", ".env"),
+        os.path.join(os.path.expanduser("~"), ".env"),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return None
+
+
+# Load from the best discovered env file
+_env_path = find_env_file()
+if _env_path:
+    load_dotenv(_env_path)
+else:
+    load_dotenv()
 
 DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "gemini-2.0-flash")
 
@@ -14,8 +34,8 @@ def api_key() -> str:
     for var in ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
         if os.environ.get(var):
             return os.environ[var]
-    env_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
-    if os.path.isfile(env_file):
+    env_file = find_env_file()
+    if env_file and os.path.isfile(env_file):
         with open(env_file, "r", encoding="utf-8") as f:
             for line in f:
                 for var in ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
@@ -23,7 +43,7 @@ def api_key() -> str:
                         val = line.strip().split("=", 1)[1].strip().strip('"\'')
                         if val:
                             return val
-    raise RuntimeError("No API key set: define OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY.")
+    raise RuntimeError("No API key set: define OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY in .env or environment.")
 
 
 def base_url() -> Optional[str]:
@@ -35,8 +55,8 @@ def base_url() -> Optional[str]:
             break
 
     if not raw_url:
-        env_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
-        if os.path.isfile(env_file):
+        env_file = find_env_file()
+        if env_file and os.path.isfile(env_file):
             with open(env_file, "r", encoding="utf-8") as f:
                 for line in f:
                     for var in ("OPENAI_BASE_URL", "API_ROOT", "BASE_URL"):
@@ -61,6 +81,13 @@ def base_url() -> Optional[str]:
     return url.rstrip("/") + "/"
 
 
+def is_google_provider() -> bool:
+    """Check if active base URL or model points to Google / Gemini endpoint."""
+    url = (base_url() or "").lower()
+    model = (os.environ.get("Vajra_MODEL") or os.environ.get("DEFAULT_MODEL") or "").lower()
+    return "generativelanguage.googleapis.com" in url or "google" in url or "gemini" in model
+
+
 def get_client() -> OpenAI:
     """Instantiate an OpenAI-compatible client with configured key and base URL."""
     return OpenAI(
@@ -75,6 +102,8 @@ def _to_wire(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Map neutral format messages to OpenAI-compatible wire messages."""
     wire: List[Dict[str, Any]] = []
     call_ids: List[str] = []
+    is_google = is_google_provider()
+
     for msg in messages:
         role = msg.get("role")
         if role == "user":
@@ -100,7 +129,7 @@ def _to_wire(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                         else str(args)
                     )
 
-                    tool_call = {
+                    tool_call: Dict[str, Any] = {
                         "id": call_id,
                         "type": "function",
                         "function": {
@@ -109,13 +138,20 @@ def _to_wire(messages: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
                         },
                     }
 
-                    # Important: Preserve Gemini metadata
-                    thought_signature = tc.get("thought_signature")
-
-                    if thought_signature:
+                    # Preserve Gemini thought_signature / extra_content across tool turns
+                    if tc.get("extra_content"):
+                        tool_call["extra_content"] = tc["extra_content"]
+                    elif tc.get("thought_signature"):
                         tool_call["extra_content"] = {
                             "google": {
-                                "thought_signature": thought_signature
+                                "thought_signature": tc["thought_signature"]
+                            }
+                        }
+                    elif is_google:
+                        # Fallback for Google thinking models when signature is missing (e.g. parallel calls or resumed sessions)
+                        tool_call["extra_content"] = {
+                            "google": {
+                                "thought_signature": "skip_thought_signature_validator"
                             }
                         }
 
@@ -204,7 +240,6 @@ def complete(
 
     tool_calls: List[Dict[str, Any]] = []
     raw_tool_calls = getattr(msg, "tool_calls", None) or []
-    
     for tc in raw_tool_calls:
         fn = getattr(tc, "function", None)
         fn_name = getattr(fn, "name", "") if fn else ""
@@ -220,32 +255,37 @@ def complete(
         else:
             fn_args = {}
 
-        # Preserve the actual tool call ID
-        call_id = getattr(tc, "id", None)
+        # Signature fallback: tc.id or extra fields
+        sig = getattr(tc, "id", None)
+        if not sig and hasattr(tc, "model_extra") and tc.model_extra:
+            sig = tc.model_extra.get("thoughtSignature") or tc.model_extra.get("id")
 
-        # Extract Gemini thought signature
+        # Extract Gemini thought signature and extra_content
         extra_content = getattr(tc, "extra_content", None)
-
         if extra_content is None and hasattr(tc, "model_dump"):
             dumped = tc.model_dump()
-            extra_content = dumped.get("extra_content", {})
+            extra_content = dumped.get("extra_content")
 
-        if not isinstance(extra_content, dict):
-            extra_content = {}
+        thought_signature = None
+        if isinstance(extra_content, dict):
+            thought_signature = extra_content.get("google", {}).get("thought_signature") or extra_content.get("thought_signature")
 
-        google_data = extra_content.get("google", {})
-        if not isinstance(google_data, dict):
-            google_data = {}
-
-        thought_signature = google_data.get("thought_signature")
+        if not thought_signature and hasattr(tc, "model_extra") and tc.model_extra:
+            extra = tc.model_extra.get("extra_content")
+            if isinstance(extra, dict):
+                thought_signature = extra.get("google", {}).get("thought_signature")
+                if not extra_content:
+                    extra_content = extra
+            if not thought_signature:
+                thought_signature = tc.model_extra.get("thought_signature") or tc.model_extra.get("thoughtSignature")
 
         tool_calls.append({
             "name": fn_name,
             "args": fn_args,
-            "signature": call_id or f"call_{len(tool_calls)}",
+            "signature": sig or f"call_{len(tool_calls)}",
+            "extra_content": extra_content,
             "thought_signature": thought_signature,
         })
-
 
     usage_obj = getattr(response, "usage", None)
     input_tokens = getattr(usage_obj, "prompt_tokens", 0) if usage_obj else 0

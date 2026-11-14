@@ -50,7 +50,10 @@ def main(argv: Optional[List[str]] = None) -> None:
     """CLI entrypoint supporting headless tasks and interactive prompt loops."""
     # Ensure UTF-8 output on Windows
     if sys.platform == "win32":
-        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+        try:
+            sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+        except Exception:
+            pass
         os.system("")  # Enable ANSI escape sequences on Windows console
 
     parser = argparse.ArgumentParser(
@@ -94,7 +97,11 @@ def main(argv: Optional[List[str]] = None) -> None:
     if args.prompt is not None:
         if args.resume:
             h.resume()
-        h.run(args.prompt)
+        try:
+            h.run(args.prompt)
+        except KeyboardInterrupt:
+            print("\n[Interrupted] Task aborted.")
+            sys.exit(130)
         sys.exit(0)
 
     # Interactive mode
@@ -114,14 +121,20 @@ def main(argv: Optional[List[str]] = None) -> None:
     while True:
         try:
             task = input("vajra> ").strip()
-            if not task:
-                continue
-            h.run(task)
-        except EOFError:
-            print("\nExiting.")
+        except (KeyboardInterrupt, EOFError):
+            print("\nExiting vajra.")
             break
+
+        if not task:
+            continue
+        if task.lower() in ("exit", "quit", "q", ":q"):
+            print("Exiting vajra.")
+            break
+
+        try:
+            h.run(task)
         except KeyboardInterrupt:
-            print("\nInterrupted. The session log is safe and --resume continues it.")
+            print("\n[Interrupted] Task aborted by user. The session is saved and --resume continues it.")
             continue
 
 

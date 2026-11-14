@@ -12,19 +12,19 @@ from Vajra.tools import Tool, core_tools, tool
 
 
 def _get_default_model() -> str:
-    for var in ("vajra_MODEL", "Vajra_MODEL", "VAJRA_MODEL"):
+    for var in ("vajra_MODEL", "Vajra_MODEL", "VAJRA_MODEL", "DEFAULT_MODEL"):
         if os.environ.get(var):
             return os.environ[var]
-    env_file = os.path.join(os.path.dirname(os.path.dirname(__file__)), ".env")
-    if os.path.isfile(env_file):
+    env_file = provider.find_env_file()
+    if env_file and os.path.isfile(env_file):
         with open(env_file, "r", encoding="utf-8") as f:
             for line in f:
-                for var in ("vajra_MODEL", "Vajra_MODEL", "VAJRA_MODEL"):
+                for var in ("vajra_MODEL", "Vajra_MODEL", "VAJRA_MODEL", "DEFAULT_MODEL"):
                     if line.strip().startswith(f"{var}="):
                         val = line.strip().split("=", 1)[1].strip().strip('"\'')
                         os.environ[var] = val
                         return val
-    return provider.DEFAULT_MODEL
+    return getattr(provider, "DEFAULT_MODEL", "gemini-2.0-flash")
 
 
 class Harness:
