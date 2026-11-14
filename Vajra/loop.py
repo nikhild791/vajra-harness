@@ -49,7 +49,7 @@ def run_loop(
 
             on_event("tool_end", {"call": call, "result": result})
             messages.append({"role": "tool", "name": name, "text": result, "signature": call.get("signature")})
-
+            
     messages.append({"role": "user", "text": "Turn limit reached; wrap up now."})
     final_resp = provider.complete(model, system, messages, None)
     final_msg = {"role": "assistant", "text": final_resp["text"], "tool_calls": []}

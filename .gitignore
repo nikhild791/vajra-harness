@@ -4,3 +4,8 @@ __pycache__/
 *.pyc
 .DS_Store
 /demos
+/tests
+.vajra
+games
+-p
+vajra.md
