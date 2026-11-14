@@ -2,6 +2,7 @@ import argparse
 import os
 import sys
 from typing import Any, Dict, List, Optional
+from Vajra.banner import play_banner_animation
 from Vajra.harness import Harness
 from Vajra.security import Policy
 
@@ -110,6 +111,8 @@ def main(argv: Optional[List[str]] = None) -> None:
             print(f"Resumed session ({len(h.messages)} messages loaded).")
         else:
             print("No previous session found to resume.")
+
+    play_banner_animation()
 
     print("=" * 60)
     print("vajra — the small sharp coding agent")

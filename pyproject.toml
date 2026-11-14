@@ -19,3 +19,6 @@ vajra = "Vajra.cli:main"
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["Vajra*"]
+
+[tool.setuptools.package-data]
+Vajra = ["assets/*"]
