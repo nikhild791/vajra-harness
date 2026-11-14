@@ -1,0 +1,129 @@
+import argparse
+import os
+import sys
+from typing import Any, Dict, List, Optional
+from Vajra.harness import Harness
+from Vajra.security import Policy
+
+
+def make_event_printer():
+    """Create an event callback that renders assistant text, tool calls, and dimmed results."""
+    def on_event(kind: str, payload: Any) -> None:
+        if kind == "assistant":
+            text = payload.get("text")
+            if text:
+                print(text, flush=True)
+        elif kind == "tool_start":
+            name = payload.get("name", "")
+            args = payload.get("args") or {}
+            args_str = ", ".join(f"{k}={v!r}" for k, v in args.items())
+            if len(args_str) > 80:
+                args_str = args_str[:77] + "..."
+            print(f"> {name}({args_str})", flush=True)
+        elif kind == "tool_end":
+            result = str(payload.get("result", ""))
+            first_line = result.splitlines()[0] if result.splitlines() else ""
+            if len(first_line) > 100:
+                first_line = first_line[:97] + "..."
+            # Dimmed first line of result under the tool call
+            print(f"  \033[2m{first_line}\033[0m", flush=True)
+
+    return on_event
+
+
+def cli_approver(call: Dict[str, Any], reason: str) -> bool:
+    """Prompt user interactively to approve or reject a tool call."""
+    name = call.get("name", "")
+    args = call.get("args") or {}
+    args_str = ", ".join(f"{k}={v!r}" for k, v in args.items())
+    if len(args_str) > 60:
+        args_str = args_str[:57] + "..."
+    try:
+        ans = input(f"approve {name}({args_str})? [y/N] ").strip().lower()
+        return ans in ("y", "yes")
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return False
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    """CLI entrypoint supporting headless tasks and interactive prompt loops."""
+    # Ensure UTF-8 output on Windows
+    if sys.platform == "win32":
+        sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+        os.system("")  # Enable ANSI escape sequences on Windows console
+
+    parser = argparse.ArgumentParser(
+        prog="vajra",
+        description="vajra — the small sharp coding agent",
+    )
+    parser.add_argument("-p", "--prompt", help="Headless task prompt to execute")
+    parser.add_argument("-d", "--workdir", default=".", help="Working directory (jail root)")
+    parser.add_argument("-m", "--model", default=None, help="Model identifier to use")
+    parser.add_argument(
+        "--mode",
+        choices=["safe", "yolo", "read-only"],
+        default=None,
+        help="Security mode (default: safe interactively, yolo when -p is given)",
+    )
+    parser.add_argument("--resume", action="store_true", help="Resume latest session in workdir")
+    parser.add_argument("--max-turns", type=int, default=120, help="Maximum turns allowed")
+
+    args = parser.parse_args(argv)
+
+    # Mode defaults: yolo when -p is given, safe interactively
+    if args.mode is not None:
+        mode = args.mode
+    elif args.prompt is not None:
+        mode = "yolo"
+    else:
+        mode = "safe"
+
+    policy = Policy(mode=mode, approver=cli_approver)
+    event_printer = make_event_printer()
+
+    h = Harness(
+        workdir=args.workdir,
+        model=args.model,
+        policy=policy,
+        on_event=event_printer,
+        max_turns=args.max_turns,
+    )
+
+    # Headless mode
+    if args.prompt is not None:
+        if args.resume:
+            h.resume()
+        h.run(args.prompt)
+        sys.exit(0)
+
+    # Interactive mode
+    if args.resume:
+        if h.resume():
+            print(f"Resumed session ({len(h.messages)} messages loaded).")
+        else:
+            print("No previous session found to resume.")
+
+    print("=" * 60)
+    print("vajra — the small sharp coding agent")
+    print(f"Model: {h.model}")
+    print(f"Mode:  {h.policy.mode}")
+    print(f"Jail:  {h.workdir}")
+    print("=" * 60)
+
+    while True:
+        try:
+            task = input("vajra> ").strip()
+            if not task:
+                continue
+            h.run(task)
+        except EOFError:
+            print("\nExiting.")
+            break
+        except KeyboardInterrupt:
+            print("\nInterrupted. The session log is safe and --resume continues it.")
+            continue
+
+
+if __name__ == "__main__":
+    main()
