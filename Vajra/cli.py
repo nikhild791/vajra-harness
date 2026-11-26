@@ -1,10 +1,66 @@
 import argparse
 import os
 import sys
+import time
 from typing import Any, Dict, List, Optional
 from Vajra.banner import play_banner_animation
 from Vajra.harness import Harness
 from Vajra.security import Policy
+
+
+def flush_input() -> None:
+    """Flush any pending unread characters in standard input."""
+    if sys.platform == "win32":
+        try:
+            import msvcrt
+            while msvcrt.kbhit():
+                msvcrt.getwch()
+        except Exception:
+            pass
+    else:
+        try:
+            import select
+            while select.select([sys.stdin], [], [], 0.0)[0]:
+                sys.stdin.read(1)
+        except Exception:
+            pass
+
+
+def read_user_input(prompt_text: str = "vajra> ") -> str:
+    """Read user prompt, capturing multi-line pasted blocks cleanly."""
+    line = input(prompt_text)
+    if not sys.stdin.isatty():
+        return line.strip()
+
+    if sys.platform == "win32":
+        try:
+            import msvcrt
+            time.sleep(0.04)  # Allow paste buffer to fill
+            extra = []
+            while msvcrt.kbhit():
+                ch = msvcrt.getwch()
+                if ch == "\r":
+                    extra.append("\n")
+                else:
+                    extra.append(ch)
+                time.sleep(0.001)
+            if extra:
+                return (line + "".join(extra)).strip()
+        except Exception:
+            pass
+    else:
+        try:
+            import select
+            time.sleep(0.04)
+            extra = []
+            while select.select([sys.stdin], [], [], 0.001)[0]:
+                extra.append(sys.stdin.read(1))
+            if extra:
+                return (line + "".join(extra)).strip()
+        except Exception:
+            pass
+
+    return line.strip()
 
 
 def make_event_printer():
@@ -32,19 +88,26 @@ def make_event_printer():
     return on_event
 
 
-def cli_approver(call: Dict[str, Any], reason: str) -> bool:
-    """Prompt user interactively to approve or reject a tool call."""
-    name = call.get("name", "")
-    args = call.get("args") or {}
-    args_str = ", ".join(f"{k}={v!r}" for k, v in args.items())
-    if len(args_str) > 60:
-        args_str = args_str[:57] + "..."
-    try:
-        ans = input(f"approve {name}({args_str})? [y/N] ").strip().lower()
-        return ans in ("y", "yes")
-    except (EOFError, KeyboardInterrupt):
-        print()
-        return False
+def make_cli_approver(policy: Policy):
+    """Prompt user interactively to approve, reject, or approve-all tool calls."""
+    def approver(call: Dict[str, Any], reason: str) -> bool:
+        flush_input()
+        name = call.get("name", "")
+        args = call.get("args") or {}
+        args_str = ", ".join(f"{k}={v!r}" for k, v in args.items())
+        if len(args_str) > 60:
+            args_str = args_str[:57] + "..."
+        try:
+            ans = input(f"approve {name}({args_str})? [y/N/all] ").strip().lower()
+            if ans in ("a", "all", "yolo"):
+                policy.mode = "yolo"
+                print("\033[2m>> Switched to autonomous mode for the remainder of this session.\033[0m")
+                return True
+            return ans in ("y", "yes")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return False
+    return approver
 
 
 def main(argv: Optional[List[str]] = None) -> None:
@@ -83,7 +146,8 @@ def main(argv: Optional[List[str]] = None) -> None:
     else:
         mode = "safe"
 
-    policy = Policy(mode=mode, approver=cli_approver)
+    policy = Policy(mode=mode)
+    policy.approver = make_cli_approver(policy)
     event_printer = make_event_printer()
 
     h = Harness(
@@ -123,7 +187,7 @@ def main(argv: Optional[List[str]] = None) -> None:
 
     while True:
         try:
-            task = input("vajra> ").strip()
+            task = read_user_input("vajra> ")
         except (KeyboardInterrupt, EOFError):
             print("\nExiting vajra.")
             break

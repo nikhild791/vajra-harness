@@ -26,24 +26,24 @@ if _env_path:
 else:
     load_dotenv()
 
-DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "gemini-2.0-flash")
+DEFAULT_MODEL = os.getenv("DEFAULT_MODEL", "sarvam-105b")
 
 
 def api_key() -> str:
     """Read API key from environment or .env, raising RuntimeError if unset."""
-    for var in ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
+    for var in ("SARVAM_API_KEY","OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
         if os.environ.get(var):
             return os.environ[var]
     env_file = find_env_file()
     if env_file and os.path.isfile(env_file):
         with open(env_file, "r", encoding="utf-8") as f:
             for line in f:
-                for var in ("OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
+                for var in ("SARVAM_API_KEY","OPENAI_API_KEY", "GEMINI_API_KEY", "OPENROUTER_API_KEY", "Vajra_API_KEY", "VAJRA_API_KEY"):
                     if line.strip().startswith(f"{var}="):
                         val = line.strip().split("=", 1)[1].strip().strip('"\'')
                         if val:
                             return val
-    raise RuntimeError("No API key set: define OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY in .env or environment.")
+    raise RuntimeError("No API key set: define SARVAM_API_KEY or OPENAI_API_KEY, GEMINI_API_KEY, or OPENROUTER_API_KEY in .env or environment.")
 
 
 def base_url() -> Optional[str]:

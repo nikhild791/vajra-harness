@@ -24,7 +24,7 @@ def _get_default_model() -> str:
                         val = line.strip().split("=", 1)[1].strip().strip('"\'')
                         os.environ[var] = val
                         return val
-    return getattr(provider, "DEFAULT_MODEL", "gemini-2.0-flash")
+    return getattr(provider, "DEFAULT_MODEL", "sarvam-105b")
 
 
 class Harness:

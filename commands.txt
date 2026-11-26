@@ -1,0 +1,10 @@
+### to install the package
+pip install -e .
+
+### to uninstall the package
+python -m pip uninstall vajra
+
+### to look where the package is install location
+Get-Command vajra
+where.exe vajra
+python -m pip show vajra

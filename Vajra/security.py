@@ -1,7 +1,8 @@
 import re
 from typing import Any, Callable, Dict, List, Optional, Set
 
-READ_TOOLS: Set[str] = {"read_file", "list_files", "grep"}
+# Safe tools that do not require approval in safe mode
+READ_TOOLS: Set[str] = {"read_file", "list_files", "grep", "remember"}
 
 DENY_PATTERNS: List[str] = [
     # rm -rf variants targeting / or ~ or $HOME
